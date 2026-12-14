@@ -1,0 +1,28 @@
+# Local configuration (contains the game's AES key and local paths)
+config.json
+
+# Build output
+bin/
+obj/
+**/bin/
+**/obj/
+publish/
+
+# Runtime data that must not be redistributed
+logs/
+native/
+mappings/
+*.usmap
+*.dll
+*.exe
+*.pdb
+
+# Export output
+export/
+fmodel_export/
+*_export/
+
+# IDE
+.vs/
+.idea/
+*.user
