@@ -1,5 +1,9 @@
 # fmodel-mcp
 
+[![Build](https://github.com/Strnyy/fmodel-mcp/actions/workflows/build.yml/badge.svg)](https://github.com/Strnyy/fmodel-mcp/actions/workflows/build.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+![.NET 10](https://img.shields.io/badge/.NET-10-512BD4)
+
 An [MCP](https://modelcontextprotocol.io) server that does what [FModel](https://github.com/4sval/FModel) does
 (browse, search, view properties, export) for **Marvel Rivals**, built on
 [CUE4Parse](https://github.com/FabianFG/CUE4Parse), the library FModel itself uses. It lets an MCP client such
