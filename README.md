@@ -1,6 +1,6 @@
-# fmodel-mcp
+# rivals-asset-mcp
 
-[![Build](https://github.com/Strnyy/fmodel-mcp/actions/workflows/build.yml/badge.svg)](https://github.com/Strnyy/fmodel-mcp/actions/workflows/build.yml)
+[![Build](https://github.com/Strnyy/rivals-asset-mcp/actions/workflows/build.yml/badge.svg)](https://github.com/Strnyy/rivals-asset-mcp/actions/workflows/build.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 ![.NET 10](https://img.shields.io/badge/.NET-10-512BD4)
 
@@ -8,6 +8,11 @@ An [MCP](https://modelcontextprotocol.io) server that does what [FModel](https:/
 (browse, search, view properties, export) for **Marvel Rivals**, built on
 [CUE4Parse](https://github.com/FabianFG/CUE4Parse), the library FModel itself uses. It lets an MCP client such
 as Claude Code look into the game's `.pak`/`.utoc` archives and export assets for modding.
+
+It is deliberately small and focused on a Marvel Rivals skin-modding workflow: installed mods are left out of the
+mount by default so exports are the originals, `find_references` shows which packages use an asset, and bulk
+export has filters, a dry run and a file limit so it never pulls in unrelated assets. The built executable is
+`fmodel-mcp.exe` and the MCP server name is `fmodel`.
 
 > **Read-only.** The server only reads the game's archives and writes exports to a folder you choose. It never
 > modifies game files, does not inject into or talk to the running game, and is **not** a tool for bypassing
@@ -47,11 +52,11 @@ tool call passes `outputDir`.
 ### 1. Clone and build
 
 ```powershell
-git clone --recursive https://github.com/Strnyy/fmodel-mcp.git
+git clone --recursive https://github.com/Strnyy/rivals-asset-mcp.git
 ```
 
 ```powershell
-dotnet publish fmodel-mcp\FModelMcp -c Release -o fmodel-mcp\bin
+dotnet publish rivals-asset-mcp\FModelMcp -c Release -o rivals-asset-mcp\bin
 ```
 
 If you cloned without `--recursive`, run `git submodule update --init --recursive` first. If CMake is not on
@@ -98,13 +103,13 @@ download them itself. The DLLs are not redistributed here.
 ### 3. Register in Claude Code
 
 ```powershell
-claude mcp add fmodel --scope user -- "C:\path\to\fmodel-mcp\bin\fmodel-mcp.exe"
+claude mcp add fmodel --scope user -- "C:\path\to\rivals-asset-mcp\bin\fmodel-mcp.exe"
 ```
 
 With a config elsewhere:
 
 ```powershell
-claude mcp add fmodel --scope user -- "C:\path\to\fmodel-mcp\bin\fmodel-mcp.exe" --config "C:\path\to\config.json"
+claude mcp add fmodel --scope user -- "C:\path\to\rivals-asset-mcp\bin\fmodel-mcp.exe" --config "C:\path\to\config.json"
 ```
 
 Restart the Claude session after changing `config.json`. The server mounts the archives in the background on
