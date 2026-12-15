@@ -26,3 +26,7 @@ fmodel_export/
 .vs/
 .idea/
 *.user
+
+# Release and test output
+dist/
+TestResults/

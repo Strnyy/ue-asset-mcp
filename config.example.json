@@ -1,13 +1,24 @@
 {
-  "GameDirectory": "C:\\Path\\To\\SteamLibrary\\steamapps\\common\\MarvelRivals",
-  "Game": "GAME_MarvelRivals",
-  "TexturePlatform": "DesktopMobile",
-  "AesKey": "<YOUR_AES_KEY>",
-  "DynamicKeys": {},
-  "Mappings": "mappings\\<YOUR_MAPPINGS_FILE>.usmap",
+  "DefaultGame": "MyGame",
+  "Games": {
+    "MyGame": {
+      "GameDirectory": "C:\\Path\\To\\SteamLibrary\\steamapps\\common\\MyGame",
+      "Game": "GAME_UE5_3",
+      "TexturePlatform": "DesktopMobile",
+      "AesKey": "env:MYGAME_AES_KEY",
+      "DynamicKeys": {},
+      "Mappings": "mappings\\<YOUR_MAPPINGS_FILE>.usmap",
+      "Language": "English",
+      "IncludeMods": false,
+      "ModArchivePatterns": [ "*/Paks/mods/*", "*/Paks/~mods/*", "*/LogicMods/*" ]
+    },
+    "UnencryptedUE4Game": {
+      "GameDirectory": "C:\\Path\\To\\AnotherGame",
+      "Game": "GAME_UE4_27"
+    }
+  },
   "OutputDirectory": "C:\\Path\\To\\Export",
   "OodleDll": "native\\oodle-data-shared.dll",
   "ZlibDll": "native\\zlib-ng2.dll",
-  "Language": "English",
   "LogDirectory": "logs"
 }

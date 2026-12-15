@@ -27,4 +27,7 @@ jobs:
           dotnet-version: 10.0.x
 
       - name: Build
-        run: dotnet build FModelMcp -c Release
+        run: dotnet build UeAssetMcp -c Release
+
+      - name: Test
+        run: dotnet test --project tests/UeAssetMcp.Tests -c Release

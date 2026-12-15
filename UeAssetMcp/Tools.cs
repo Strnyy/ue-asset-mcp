@@ -1,4 +1,4 @@
-﻿using System.ComponentModel;
+using System.ComponentModel;
 using System.Text;
 using System.Text.RegularExpressions;
 using CUE4Parse.FileProvider.Objects;
@@ -14,7 +14,7 @@ using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using SkiaSharp;
 
-namespace FModelMcp;
+namespace UeAssetMcp;
 
 [McpServerToolType]
 public static class Tools
@@ -31,7 +31,7 @@ public static class Tools
 
     // ------------------------------------------------------------------ status
 
-    [McpServerTool(Name = "status"), Description("Shows whether the game archives are mounted: game, archive counts, archives still locked (missing AES keys), file count, mappings, output folder. The first call after start waits for mounting (can take ~30 s).")]
+    [McpServerTool(Name = "status"), Description("Shows whether the open game's archives are mounted: game profile, archive counts, archives still locked (missing AES keys), file count, mappings, output folder. The first call after start waits for mounting (can take ~30 s).")]
     public static async Task<string> Status(ProviderService svc)
     {
         var sb = new StringBuilder();
@@ -40,24 +40,25 @@ public static class Tools
         {
             var p = await svc.GetAsync();
             sb.AppendLine($"State: {svc.State} (mounted in {svc.InitDuration.TotalSeconds:F1}s)");
-            sb.AppendLine($"Game: {cfg.Game} | project: {p.ProjectName} | dir: {cfg.Resolve(cfg.GameDirectory)}");
+            sb.AppendLine($"Game profile: {svc.ProfileName} | {svc.Profile.Game} | project: {p.ProjectName} | dir: {cfg.Resolve(svc.Profile.GameDirectory)}");
             sb.AppendLine(svc.IncludeMods ? "Mods: INCLUDED (installed mods override game files)" : $"Mods: excluded ({svc.SkippedModArchives.Count} mod archives skipped; reload with includeMods=true to see them)");
             sb.AppendLine($"Archives mounted: {p.MountedVfs.Count}, not mounted (missing key or unreadable): {p.UnloadedVfs.Count}");
             foreach (var v in p.UnloadedVfs.Take(20))
                 sb.AppendLine($"  not mounted: {v.Name} (key guid {v.EncryptionKeyGuid})");
             sb.AppendLine($"Files: {svc.Index?.FileCount ?? p.Files.Count} packages/files (payload .uexp/.ubulk not counted); {svc.Index?.Shadowed.Count ?? 0} paths exist in more than one archive (game patches, or your mods when included)");
-            sb.AppendLine($"Mappings: {(p.MappingsContainer is null ? "none" : cfg.Resolve(cfg.Mappings))}");
+            sb.AppendLine($"Mappings: {(p.MappingsContainer is null ? "none" : cfg.Resolve(svc.Profile.Mappings))}");
             sb.AppendLine($"Default output: {OutDir(svc, null)}");
         }
         catch (Exception e)
         {
-            sb.AppendLine($"State: {svc.State}");
-            sb.AppendLine("Init failed: " + (svc.InitError ?? e.Message));
+            sb.AppendLine($"State: {svc.State}" + (svc.ProfileName is null ? "" : $" (game profile '{svc.ProfileName}')"));
+            sb.AppendLine("Not ready: " + (svc.InitError ?? e.Message));
+            sb.AppendLine("Tip: list_games shows configured games, detect_game helps set up a new one.");
         }
         return sb.ToString();
     }
 
-    [McpServerTool(Name = "reload"), Description("Remounts the game archives, e.g. after a game update or a new mod build. includeMods=true also mounts your installed mods (Paks/mods), so their files override the originals like in game; false shows the clean game (default). Edits to config.json need a server restart.")]
+    [McpServerTool(Name = "reload"), Description("Remounts the game archives, e.g. after a game update or a new mod build. includeMods=true also mounts installed mods (archives matching the profile's ModArchivePatterns, e.g. Paks/mods), so their files override the originals like in game; false shows the clean game (default). Edits to config.json need a server restart; to switch games use open_game.")]
     public static async Task<string> Reload(ProviderService svc,
         [Description("true: mount installed mods too; false: clean game only; omit: keep current setting.")] bool? includeMods = null)
     {
@@ -67,7 +68,7 @@ public static class Tools
 
     // ------------------------------------------------------------------ browsing
 
-    [McpServerTool(Name = "list_directory"), Description("Lists sub-folders (with file counts) and files of a folder in the mounted game, like FModel's folder tree. Paths look like 'Marvel/Content/Marvel/Characters/1026'; '/Game/...' also works. Empty path = root.")]
+    [McpServerTool(Name = "list_directory"), Description("Lists sub-folders (with file counts) and files of a folder in the mounted game, like FModel's folder tree. Paths look like '<Project>/Content/Characters/Hero'; '/Game/...' also works. Empty path = root.")]
     public static async Task<string> ListDirectory(ProviderService svc,
         [Description("Folder path; empty for root.")] string? path = null,
         [Description("Include files (true) or folders only (false).")] bool includeFiles = true,
@@ -98,7 +99,7 @@ public static class Tools
 
     [McpServerTool(Name = "search_files"), Description("Searches game file paths, like FModel's Ctrl+Shift+F. Space-separated words must all appear in the path (case-insensitive), or use regex=true. Can be limited to a folder and to extensions.")]
     public static async Task<string> SearchFiles(ProviderService svc,
-        [Description("Words that must all appear in the path, e.g. '1026 Animations', or a regex if regex=true.")] string query,
+        [Description("Words that must all appear in the path, e.g. 'Hero Animations', or a regex if regex=true.")] string query,
         [Description("Treat query as a .NET regular expression.")] bool regex = false,
         [Description("Only search under this folder.")] string? folder = null,
         [Description("Only these extensions, e.g. ['uasset','wem'].")] string[]? extensions = null,
@@ -137,7 +138,7 @@ public static class Tools
 
     [McpServerTool(Name = "package_info"), Description("Summary of one asset package: its exports (name + class), hard dependencies (imported packages) and soft references. Cheaper than get_properties for finding out what an asset is and what it uses.")]
     public static async Task<string> PackageInfo(ProviderService svc,
-        [Description("Asset path: 'Marvel/Content/.../X.uasset', '/Game/.../X' or an object path '/Game/.../X.X'.")] string path)
+        [Description("Asset path: '<Project>/Content/.../X.uasset', '/Game/.../X' or an object path '/Game/.../X.X'.")] string path)
     {
         var p = await svc.GetAsync();
         var file = ProviderService.ResolveFile(p, path);
@@ -227,10 +228,10 @@ public static class Tools
         return offset + part.Length < text.Length ? part + $"\n// ... {text.Length - offset - part.Length} more chars (offset={offset + part.Length})" : part;
     }
 
-    [McpServerTool(Name = "find_references"), Description("Finds which packages in a folder reference a given asset (hard imports, plus soft /Game paths in name maps). FModel has no such view; scanning is done per package header, so keep the folder reasonably small (a hero folder is fine).")]
+    [McpServerTool(Name = "find_references"), Description("Finds which packages in a folder reference a given asset (hard imports, plus soft /Game paths in name maps). FModel has no such view; scanning is done per package header, so keep the folder reasonably small (one character folder is fine).")]
     public static async Task<string> FindReferences(ProviderService svc,
         [Description("The asset to look for (path or object path).")] string target,
-        [Description("Folder to scan, e.g. 'Marvel/Content/Marvel/Characters/1026'.")] string folder,
+        [Description("Folder to scan, e.g. '<Project>/Content/Characters/Hero'.")] string folder,
         [Description("Also match soft references (name-map strings).")] bool includeSoft = true,
         [Description("Stop after scanning this many packages.")] int maxScan = 30000,
         CancellationToken ct = default)
@@ -289,7 +290,7 @@ public static class Tools
         var tex = pkg.GetExports().OfType<UTexture>().FirstOrDefault()
                   ?? throw new InvalidOperationException($"No texture export in {file.Path}. Exports: {string.Join(", ", pkg.GetExports().Select(e => $"{e.Name}:{e.ExportType}"))}");
 
-        var options = new ExportOptions(texturePlatform: Enum.Parse<ETexturePlatform>(svc.Config.TexturePlatform, true));
+        var options = new ExportOptions(texturePlatform: Enum.Parse<ETexturePlatform>(svc.Profile.TexturePlatform, true));
         var decoded = tex.Decode(Math.Max(maxSize, 64), options) ?? throw new InvalidOperationException("Texture could not be decoded.");
         using var bmp = decoded.ToSkBitmap();
         var scale = Math.Min(1.0, (double) maxSize / Math.Max(bmp.Width, bmp.Height));
@@ -311,7 +312,7 @@ public static class Tools
 
     // ------------------------------------------------------------------ exporting
 
-    [McpServerTool(Name = "export_assets"), Description("Exports specific assets to disk like FModel. mode 'auto' converts what it can (textures -> png, skeletal/static meshes -> psk/gltf, animations -> psa, materials, skeletons) and falls back to JSON properties; 'json' saves properties; 'raw' saves the .uasset/.uexp/.ubulk (or wem/bnk/ini) as-is. Output keeps the game folder layout (Marvel/Content/...).")]
+    [McpServerTool(Name = "export_assets"), Description("Exports specific assets to disk like FModel. mode 'auto' converts what it can (textures -> png, skeletal/static meshes -> psk/gltf, animations -> psa, materials, skeletons) and falls back to JSON properties; 'json' saves properties; 'raw' saves the .uasset/.uexp/.ubulk (or wem/bnk/ini) as-is. Output keeps the game folder layout (<Project>/Content/...).")]
     public static async Task<string> ExportAssets(ProviderService svc,
         [Description("Asset paths (or object paths).")] string[] paths,
         [Description("Any of: auto, json, raw. Default ['auto'].")] string[]? modes = null,
@@ -338,7 +339,7 @@ public static class Tools
             MeshFormat = ExportRequest.ParseMeshFormat(meshFormat),
             TextureFormat = ExportRequest.ParseTextureFormat(textureFormat),
             ExportMaterials = exportMaterials,
-            TexturePlatform = Enum.Parse<ETexturePlatform>(svc.Config.TexturePlatform, true),
+            TexturePlatform = Enum.Parse<ETexturePlatform>(svc.Profile.TexturePlatform, true),
             OutputDirectory = OutDir(svc, outputDir)
         };
         var report = await Exporting.ExportAsync(p, files.Distinct().ToList(), req, ct);
@@ -347,7 +348,7 @@ public static class Tools
         return text;
     }
 
-    [McpServerTool(Name = "export_folder"), Description("Bulk-exports a folder (recursively by default), like FModel's folder 'Export' menu, but restricted with filters so it never pulls in unrelated assets. Same modes as export_assets. Example: folder 'Marvel/Content/Marvel/Characters/1026', nameFilter 'Animations', classFilter ['AnimSequence'].")]
+    [McpServerTool(Name = "export_folder"), Description("Bulk-exports a folder (recursively by default), like FModel's folder 'Export' menu, but restricted with filters so it never pulls in unrelated assets. Same modes as export_assets. Example: folder '<Project>/Content/Characters/Hero', nameFilter 'Animations', classFilter ['AnimSequence'].")]
     public static async Task<string> ExportFolder(ProviderService svc,
         [Description("Folder path.")] string folder,
         [Description("Any of: auto, json, raw. Default ['auto'].")] string[]? modes = null,
@@ -399,7 +400,7 @@ public static class Tools
             MeshFormat = ExportRequest.ParseMeshFormat(meshFormat),
             TextureFormat = ExportRequest.ParseTextureFormat(textureFormat),
             ExportMaterials = exportMaterials,
-            TexturePlatform = Enum.Parse<ETexturePlatform>(svc.Config.TexturePlatform, true),
+            TexturePlatform = Enum.Parse<ETexturePlatform>(svc.Profile.TexturePlatform, true),
             OutputDirectory = OutDir(svc, outputDir)
         };
         var report = await Exporting.ExportAsync(p, files, req, ct);

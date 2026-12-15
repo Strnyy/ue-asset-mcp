@@ -1,0 +1,60 @@
+name: Release
+
+# Push a tag like v2.0.0 to publish a GitHub release with a ready-to-run zip.
+# Run it by hand (Actions > Release > Run workflow) to only build the zip as an artifact.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    env:
+      DOTNET_NOLOGO: "1"
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      # CMake and the MSVC toolchain on the runner build CUE4Parse-Natives (ACL animation decoding).
+      - name: Publish
+        run: dotnet publish UeAssetMcp -c Release -o dist/ue-asset-mcp
+
+      - name: Test
+        env:
+          CUE4PARSE_SKIP_NATIVE: "1"
+        run: dotnet test --project tests/UeAssetMcp.Tests -c Release
+
+      - name: Package
+        shell: pwsh
+        run: |
+          $out = "dist/ue-asset-mcp"
+          # Third-party decompression libraries are not ours to redistribute; users supply them (see README).
+          Remove-Item "$out/oodle*.dll", "$out/zlib*.dll" -ErrorAction Ignore
+          Copy-Item LICENSE, README.md, config.example.json $out
+          New-Item -ItemType Directory "$out/licenses" | Out-Null
+          Copy-Item CUE4Parse/LICENSE "$out/licenses/CUE4Parse-LICENSE"
+          Copy-Item CUE4Parse/NOTICE "$out/licenses/CUE4Parse-NOTICE"
+          $name = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME } else { "dev-$($env:GITHUB_SHA.Substring(0, 7))" }
+          Compress-Archive -Path "$out/*" -DestinationPath "dist/ue-asset-mcp-$name-win-x64.zip"
+          "ZIP=dist/ue-asset-mcp-$name-win-x64.zip" >> $env:GITHUB_ENV
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ue-asset-mcp
+          path: ${{ env.ZIP }}
+
+      - name: Create release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "${{ github.ref_name }}" "${{ env.ZIP }}" --title "${{ github.ref_name }}" --generate-notes

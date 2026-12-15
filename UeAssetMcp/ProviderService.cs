@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using System.Reflection;
 using CUE4Parse.Compression;
 using CUE4Parse.Encryption.Aes;
@@ -13,29 +13,55 @@ using CUE4Parse.UE4.Objects.Core.Misc;
 using CUE4Parse.UE4.Versions;
 using Serilog;
 
-namespace FModelMcp;
+namespace UeAssetMcp;
 
 /// <summary>Owns the CUE4Parse file provider (mounted paks) and a folder index over its files.</summary>
-public sealed class ProviderService(McpConfig config)
+public sealed class ProviderService
 {
-    public McpConfig Config { get; } = config;
+    public McpConfig Config { get; }
 
     private readonly Lock _lock = new();
     private Task<DefaultFileProvider>? _init;
+
+    public ProviderService(McpConfig config)
+    {
+        Config = config;
+        var name = config.DefaultProfileName;
+        if (name is not null) SetProfile(name, config.Profiles[name]);
+    }
+
+    /// <summary>Name of the open game profile ("adhoc" for one opened by directory), or null if none is configured.</summary>
+    public string? ProfileName { get; private set; }
+
+    /// <summary>Settings of the open game.</summary>
+    public GameProfile Profile { get; private set; } = new();
 
     public string State { get; private set; } = "not started";
     public string? InitError { get; private set; }
     public TimeSpan InitDuration { get; private set; }
     public DirIndex? Index { get; private set; }
-    public bool IncludeMods { get; set; } = config.IncludeMods;
+    public bool IncludeMods { get; set; }
     public List<string> SkippedModArchives { get; } = [];
 
-    public void StartWarmup() => _ = GetAsync();
+    private void SetProfile(string name, GameProfile profile)
+    {
+        ProfileName = name;
+        Profile = profile.Clone();
+        IncludeMods = profile.IncludeMods;
+    }
+
+    public void StartWarmup()
+    {
+        if (ProfileName is not null) _ = GetAsync();
+    }
 
     public Task<DefaultFileProvider> GetAsync()
     {
         lock (_lock)
         {
+            if (ProfileName is null)
+                return Task.FromException<DefaultFileProvider>(new InvalidOperationException(
+                    "No game is open. Add a game to config.json (see config.example.json) or call open_game with a directory."));
             if (_init is null || _init.IsFaulted)
                 _init = Task.Run(InitCore);
             return _init;
@@ -45,17 +71,36 @@ public sealed class ProviderService(McpConfig config)
     public async Task<DefaultFileProvider> ReloadAsync(bool? includeMods = null)
     {
         if (includeMods is not null) IncludeMods = includeMods.Value;
+        await CloseAsync();
+        return await GetAsync();
+    }
+
+    /// <summary>Unmounts the current game and opens another profile.</summary>
+    public async Task<DefaultFileProvider> OpenAsync(string name, GameProfile profile)
+    {
+        await CloseAsync();
+        lock (_lock) SetProfile(name, profile);
+        return await GetAsync();
+    }
+
+    private async Task CloseAsync()
+    {
         Task<DefaultFileProvider>? old;
         lock (_lock)
         {
             old = _init;
             _init = null;
         }
-        if (old is { IsCompletedSuccessfully: true })
-            old.Result.Dispose();
+        if (old is not null)
+        {
+            try { (await old).Dispose(); } catch { /* failed init: nothing to dispose */ }
+        }
         Index = null;
-        return await GetAsync();
+        State = "not started";
     }
+
+    /// <summary>True if this archive counts as a mod for the open profile.</summary>
+    public bool IsModArchive(string archivePath) => McpConfig.MatchesAny(archivePath, Profile.ModArchivePatterns);
 
     private async Task<DefaultFileProvider> InitCore()
     {
@@ -67,18 +112,19 @@ public sealed class ProviderService(McpConfig config)
             await ZlibHelper.InitializeAsync(Config.Resolve(Config.ZlibDll));
             await OodleHelper.InitializeAsync(Config.Resolve(Config.OodleDll));
 
-            var game = Enum.Parse<EGame>(Config.Game, true);
-            var platform = Enum.Parse<ETexturePlatform>(Config.TexturePlatform, true);
-            var gameDir = Config.Resolve(Config.GameDirectory) ?? throw new InvalidOperationException("gameDirectory is not set in config.json");
+            var profile = Profile;
+            var game = Enum.Parse<EGame>(profile.Game, true);
+            var platform = Enum.Parse<ETexturePlatform>(profile.TexturePlatform, true);
+            var gameDir = Config.Resolve(profile.GameDirectory) ?? throw new InvalidOperationException($"GameDirectory is not set for game '{ProfileName}'.");
             if (!Directory.Exists(gameDir))
                 throw new DirectoryNotFoundException($"Game directory not found: {gameDir}");
 
             State = "scanning archives";
             SkippedModArchives.Clear();
-            var exclude = IncludeMods ? null : Config.ModArchivePatterns;
+            var exclude = IncludeMods ? null : profile.ModArchivePatterns;
             var provider = new FilteredFileProvider(gameDir, new VersionContainer(game, platform), exclude, SkippedModArchives);
 
-            var mappings = Config.Resolve(Config.Mappings);
+            var mappings = Config.Resolve(profile.Mappings);
             if (mappings is not null)
             {
                 if (!File.Exists(mappings))
@@ -90,18 +136,19 @@ public sealed class ProviderService(McpConfig config)
 
             State = "mounting with AES keys";
             var keys = new List<KeyValuePair<FGuid, FAesKey>>();
-            keys.Add(new(new FGuid(), string.IsNullOrWhiteSpace(Config.AesKey) ? new FAesKey(new byte[32]) : new FAesKey(Config.AesKey)));
-            if (Config.DynamicKeys is not null)
-                foreach (var (guid, key) in Config.DynamicKeys)
-                    keys.Add(new(new FGuid(guid), new FAesKey(key)));
+            var mainKey = McpConfig.ResolveSecret(profile.AesKey);
+            keys.Add(new(new FGuid(), mainKey is null ? new FAesKey(new byte[32]) : new FAesKey(mainKey)));
+            if (profile.DynamicKeys is not null)
+                foreach (var (guid, key) in profile.DynamicKeys)
+                    keys.Add(new(new FGuid(guid), new FAesKey(McpConfig.ResolveSecret(key)!)));
             await provider.SubmitKeysAsync(keys);
             provider.PostMount();
             provider.LoadVirtualPaths();
 
-            if (!string.IsNullOrWhiteSpace(Config.Language))
+            if (!string.IsNullOrWhiteSpace(profile.Language))
             {
                 State = "loading localization";
-                try { provider.LoadLocalization(Enum.Parse<ELanguage>(Config.Language, true)); }
+                try { provider.LoadLocalization(Enum.Parse<ELanguage>(profile.Language, true)); }
                 catch (Exception e) { Log.Warning(e, "Localization failed"); }
             }
 
@@ -123,7 +170,7 @@ public sealed class ProviderService(McpConfig config)
 
     // ---------- path helpers ----------
 
-    /// <summary>Turns "/Game/X", "Marvel/Content/X", "X.X" object paths and file paths into a game file.</summary>
+    /// <summary>Turns "/Game/X", "<Project>/Content/X", "X.X" object paths and file paths into a game file.</summary>
     public static bool TryResolveFile(AbstractFileProvider provider, string input, out GameFile file)
     {
         var p = input.Trim().Replace('\\', '/');
@@ -155,7 +202,7 @@ public sealed class ProviderService(McpConfig config)
     public static GameFile ResolveFile(AbstractFileProvider provider, string input)
         => TryResolveFile(provider, input, out var f) ? f : throw new KeyNotFoundException($"No game file matches '{input}'. Use search_files to find the right path.");
 
-    /// <summary>Normalizes a folder path to the index form ("Marvel/Content/Marvel/Characters").</summary>
+    /// <summary>Normalizes a folder path to the index form ("<Project>/Content/Characters").</summary>
     public static string NormalizeDir(AbstractFileProvider provider, string? input)
     {
         if (string.IsNullOrWhiteSpace(input)) return "";
@@ -165,7 +212,7 @@ public sealed class ProviderService(McpConfig config)
         return p;
     }
 
-    /// <summary>"Marvel/Content/A/B.uasset" -> "/Game/A/B" (the package name UE uses in references).</summary>
+    /// <summary>"<Project>/Content/A/B.uasset" -> "/Game/A/B" (the package name UE uses in references).</summary>
     public static string ToPackageName(AbstractFileProvider provider, GameFile file)
     {
         var p = file.PathWithoutExtension;
@@ -247,7 +294,7 @@ public sealed class FilteredFileProvider(string dir, VersionContainer versions, 
 {
     public override void RegisterVfs(FileInfo file)
     {
-        if (excludePatterns is not null && excludePatterns.Any(p => System.IO.Enumeration.FileSystemName.MatchesSimpleExpression(p.Replace('\\', '/'), file.FullName.Replace('\\', '/'), true)))
+        if (McpConfig.MatchesAny(file.FullName, excludePatterns))
         {
             lock (skipped) skipped.Add(file.Name);
             return;

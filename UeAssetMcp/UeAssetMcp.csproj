@@ -5,8 +5,8 @@
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <RootNamespace>FModelMcp</RootNamespace>
-    <AssemblyName>fmodel-mcp</AssemblyName>
+    <RootNamespace>UeAssetMcp</RootNamespace>
+    <AssemblyName>ue-asset-mcp</AssemblyName>
     <InvariantGlobalization>false</InvariantGlobalization>
     <ServerGarbageCollection>false</ServerGarbageCollection>
     <ConcurrentGarbageCollection>true</ConcurrentGarbageCollection>

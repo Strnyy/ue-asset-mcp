@@ -8,7 +8,7 @@ using CUE4Parse_Conversion.Exporters;
 using CUE4Parse_Conversion.Options;
 using Newtonsoft.Json;
 
-namespace FModelMcp;
+namespace UeAssetMcp;
 
 public sealed class ExportRequest
 {

@@ -1,12 +1,12 @@
-using FModelMcp;
+using UeAssetMcp;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Serilog;
 
-// Usage: fmodel-mcp [--config path\to\config.json]
+// Usage: ue-asset-mcp [--config path\to\config.json]
 // stdout is the MCP channel: nothing else may be written there.
-var configPath = Environment.GetEnvironmentVariable("FMODEL_MCP_CONFIG");
+var configPath = Environment.GetEnvironmentVariable("UE_ASSET_MCP_CONFIG");
 for (var i = 0; i < args.Length - 1; i++)
     if (args[i] is "--config" or "-c") configPath = args[i + 1];
 configPath ??= FindDefaultConfig();
@@ -17,7 +17,7 @@ var logDir = config.Resolve(config.LogDirectory)!;
 Directory.CreateDirectory(logDir);
 Log.Logger = new LoggerConfiguration()
     .MinimumLevel.Warning()
-    .WriteTo.File(Path.Combine(logDir, "fmodel-mcp-.log"), rollingInterval: RollingInterval.Day, retainedFileCountLimit: 7)
+    .WriteTo.File(Path.Combine(logDir, "ue-asset-mcp-.log"), rollingInterval: RollingInterval.Day, retainedFileCountLimit: 7)
     .CreateLogger();
 
 AppDomain.CurrentDomain.UnhandledException += (_, e) => Log.Fatal(e.ExceptionObject as Exception, "Unhandled");
@@ -31,7 +31,7 @@ var service = new ProviderService(config);
 builder.Services.AddSingleton(config);
 builder.Services.AddSingleton(service);
 builder.Services
-    .AddMcpServer(o => o.ServerInfo = new() { Name = "fmodel", Version = "1.0.0" })
+    .AddMcpServer(o => o.ServerInfo = new() { Name = "ue-asset-mcp", Version = "2.0.0" })
     .WithStdioServerTransport()
     .WithToolsFromAssembly();
 
@@ -50,5 +50,5 @@ static string FindDefaultConfig()
         if (File.Exists(candidate)) return candidate;
         dir = dir.Parent;
     }
-    throw new FileNotFoundException("config.json not found; pass --config <path> or set FMODEL_MCP_CONFIG.");
+    throw new FileNotFoundException("config.json not found; pass --config <path> or set UE_ASSET_MCP_CONFIG.");
 }
